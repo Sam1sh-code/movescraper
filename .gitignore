@@ -1,0 +1,34 @@
+# === Виртуальные окружения ===
+.venv/
+venv/
+env/
+
+# === Данные и логи парсера ===
+# Игнорируем скачанные скриншоты, JSON, CSV и файлы логов
+data/
+*.log
+*.csv
+*.json
+*.sqlite
+
+# === Python ===
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+
+# === Poetry ===
+# ВАЖНО: poetry.lock мы НЕ игнорируем, он должен быть в Git!
+.poetry/
+
+# === IDE и ОС ===
+# Настройки редакторов кода (VS Code, PyCharm)
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Системные файлы (особенно актуально, если работаешь на Mac или скидываешь кому-то с Mac)
+.DS_Store
+Thumbs.db
