@@ -1,8 +1,8 @@
-# Rightmove Property Scraper Pro 🏠🚀
+# Rightmove Property Scraper Pro
 
 A high-performance, asynchronous web scraper built with Python and Playwright to extract real estate data from Rightmove (UK). Features a modern GUI and utilizes a hybrid parsing approach (DOM + internal JSON API) to bypass dynamic React class mutations and GDPR banners.
 
-## ✨ Key Features
+## Key Features
 * **Modern GUI:** Easy-to-use control panel built with `customtkinter` (Dark Mode support).
 * **Asynchronous Concurrency:** Scrapes multiple property pages simultaneously using Playwright and `asyncio` for maximum speed.
 * **Deep Data Extraction:** Extracts exact coordinates (Latitude/Longitude), raw prices, calculates Price per SqM, and formats dates automatically.
