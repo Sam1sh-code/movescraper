@@ -1,87 +1,106 @@
 from playwright.async_api import Page
 from models.schemas import RealEstateProperty
 from loguru import logger
+import re
 
-async def parse_rightmove(page: Page) -> list[RealEstateProperty]:
-    parsed_data = []
+async def get_property_links(page: Page) -> list[str]:
+    """Collects links to properties from the search page"""
+    links = []
     
-    # === БЛОК 1: ИЗОЛИРОВАННАЯ РАБОТА С КУКИ (GDPR) ===
     try:
-        logger.info("Ищу баннер с куками...")
-        
-        # Используем get_by_text, чтобы найти текст в любом элементе (не только в <button>)
-        # exact=False позволяет найти кнопку, даже если там есть пробелы или текст чуть отличается
         reject_btn = page.get_by_text("Reject all", exact=False).first
-        
-        # Даем 5 секунд на появление окна и кликаем
         await reject_btn.click(timeout=5000)
-        logger.success("Баннер cookies закрыт!")
-        
-        # Обязательно ждем пару секунд, чтобы анимация исчезновения окна завершилась
-        await page.wait_for_timeout(2000) 
-        
+        await page.wait_for_timeout(1000)
     except Exception:
-        # Если кнопки нет (или таймаут) — ошибка перехватывается здесь, 
-        # и скрипт спокойно продолжает работу, не падая целиком.
-        logger.warning("Кнопка 'Reject All' не найдена или баннера нет. Идем дальше.")
+        pass
 
-
-    # === БЛОК 2: ОСНОВНОЙ ПАРСИНГ ОБЪЯВЛЕНИЙ ===
     try:
-        logger.info("Ждем загрузки карточек объявлений...")
-        
-        # Ждем появления основного класса карточки на странице
-        await page.wait_for_selector('.propertyCard', timeout=15000)
+        logger.info("Collecting links to properties...")
+        CARD_SELECTOR = '[data-testid^="propertyCard-"]'
+        await page.wait_for_selector(CARD_SELECTOR, timeout=15000)
 
-        # Собираем все найденные карточки в список
-        cards = await page.locator('.propertyCard').all()
-        logger.info(f"Найдено элементов на странице: {len(cards)}")
-
+        cards = await page.locator(CARD_SELECTOR).all()
         for card in cards:
-            try:
-                # 1. Проверка валидности карточки
-                # Rightmove часто вставляет пустые слоты или рекламу с тем же классом
-                card_id = await card.get_attribute("id")
-                if not card_id or "property-" not in card_id:
-                    continue
-
-                # 2. Извлечение данных
-                # Заголовок (обычно это адрес объекта)
-                title_loc = card.locator('address')
-                title = await title_loc.inner_text() if await title_loc.count() > 0 else "Без названия"
-
-                # Цена (знак фунта уберется автоматически в моделях Pydantic)
-                price_loc = card.locator('.propertyCard-priceValue')
-                price_text = await price_loc.inner_text() if await price_loc.count() > 0 else "0"
-
-                # Ссылка на само объявление
-                link_loc = card.locator('.propertyCard-link')
-                url_path = await link_loc.get_attribute('href') if await link_loc.count() > 0 else ""
-                url = f"https://www.rightmove.co.uk{url_path}" if url_path else ""
-
-                # Дата добавления или снижения цены
-                added_loc = card.locator('.propertyCard-branchSummary-addedOrReduced')
-                added_on = await added_loc.inner_text() if await added_loc.count() > 0 else "Неизвестно"
-
-                # 3. Валидация и очистка через Pydantic
-                item = RealEstateProperty(
-                    title=title.replace('\n', ', ').strip(), # Убираем переносы строк в адресе
-                    price=price_text,
-                    area_sqm=None, # Площади на странице поиска нет
-                    latitude=None, # Координаты на странице поиска скрыты
-                    longitude=None,
-                    url=url,
-                    added_on=added_on.strip()
-                )
-                parsed_data.append(item)
-
-            except Exception as e:
-                logger.warning(f"Ошибка при обработке отдельной карточки {card_id}: {e}")
-                continue
-
+            link_loc = card.locator('a').first
+            url_path = await link_loc.get_attribute('href') if await link_loc.count() > 0 else ""
+            
+            if url_path and not url_path.startswith('http'):
+                links.append(f"https://www.rightmove.co.uk{url_path}")
+                
+        logger.success(f"Collected {len(links)} links!")
     except Exception as e:
-        logger.error(f"Глобальная ошибка при парсинге: {e}")
-        # Если страница вообще не загрузилась или верстка кардинально поменялась
-        await page.screenshot(path="data/error_screen_final.png")
+        logger.error(f"Error occurred while collecting links: {e}")
+        await page.screenshot(path="data/error_links.png")
 
-    return parsed_data
+    return list(set(links)) #return unique links
+
+
+async def parse_detail_page(page: Page, url: str) -> RealEstateProperty | None:
+    """Opens the property page, extracts data using JavaScript and returns a RealEstateProperty object."""
+    try:
+        logger.info(f"Parsing: {url}")
+        await page.goto(url, wait_until="domcontentloaded")
+        
+        await page.wait_for_function("() => window.PAGE_MODEL !== undefined", timeout=10000)
+        
+        model = await page.evaluate("() => window.PAGE_MODEL")
+        prop_data = model.get('propertyData', {})
+        
+        title = prop_data.get('address', {}).get('displayAddress', 'Без названия')
+        price = str(prop_data.get('prices', {}).get('primaryPrice', '0'))
+        
+        location = prop_data.get('location', {})
+        lat = location.get('latitude')
+        lon = location.get('longitude')
+        
+        added_on = model.get('analyticsInfo', {}).get('analyticsProperty', {}).get('added')
+        if not added_on:
+            added_text = prop_data.get('text', {}).get('addingUpdateInfo', 'N/A')
+            added_on = re.sub(r'<[^>]+>', '', added_text)
+
+        area_sqm = None     #Finding area in js
+        
+        sizings = prop_data.get('sizings', [])
+        if sizings and len(sizings) > 0:
+            size_data = sizings[0]
+            if size_data.get('minimumSizeInSqm'):
+                area_sqm = float(size_data.get('minimumSizeInSqm'))
+            elif size_data.get('minimumSizeInSqft'):
+                sq_ft = float(size_data.get('minimumSizeInSqft'))
+                area_sqm = round(sq_ft * 0.0929, 2)
+                
+        # Check HTML
+        if not area_sqm:
+            try:
+                size_loc = page.locator('[data-testid="info-reel-SIZE-text"]')
+                if await size_loc.count() > 0:
+                    size_text = await size_loc.inner_text()
+                    
+                    # Result must be: "9,727 sq ft\n904 sq m"
+                    match_sqm = re.search(r'([\d,\.]+)\s*sq\s*m', size_text)
+                    if match_sqm:
+                        clean_num = match_sqm.group(1).replace(',', '') 
+                        area_sqm = float(clean_num)
+                    else:
+                        match_sqft = re.search(r'([\d,\.]+)\s*sq\s*ft', size_text)
+                        if match_sqft:
+                            clean_num = match_sqft.group(1).replace(',', '')
+                            area_sqm = round(float(clean_num) * 0.0929, 2)
+            except Exception as e:
+                logger.debug(f"HTML parsing of area failed: {e}")
+
+        # Создаем модель
+        item = RealEstateProperty(
+            title=title,
+            price=price,
+            area_sqm=area_sqm,
+            latitude=lat,
+            longitude=lon,
+            url=url,
+            added_on=str(added_on).strip()
+        )
+        return item
+        
+    except Exception as e:
+        logger.warning(f"Failed to parse {url}. Error: {e}")
+        return None
