@@ -26,7 +26,7 @@ async def main():
         all_links = []
         
         # take pages_src
-        pages_to_scrape = 40 # 3 pages for start(42 objects max), but you can increase this number to scrape more pages
+        pages_to_scrape = 2 # 3 pages for start(42 objects max), but you can increase this number to scrape more pages
         
         for i in range(pages_to_scrape):
             offset = i * 24 # Rightmove views 24 objects per page, so for page 2 offset=24, for page 3 offset=48, etc.
@@ -45,7 +45,7 @@ async def main():
         # 
         logger.info("Starting turbo mode (3 tabs simultaneously)...")
                     #Semaphore takes limit of concurrent tasks. Here we allow 3 tabs to be open at the same time.
-        semaphore = asyncio.Semaphore(10) 
+        semaphore = asyncio.Semaphore(5) 
         
                     #Create a list of tasks for each link
         tasks = [process_link(engine.context, link, semaphore) for link in all_links] #for test
