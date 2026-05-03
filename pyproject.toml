@@ -12,7 +12,8 @@ dependencies = [
     "playwright (>=1.59.0,<2.0.0)",
     "playwright-stealth (>=2.0.3,<3.0.0)",
     "loguru (>=0.7.3,<0.8.0)",
-    "fake-useragent (>=2.2.0,<3.0.0)"
+    "fake-useragent (>=2.2.0,<3.0.0)",
+    "customtkinter (>=5.2.2,<6.0.0)"
 ]
 
 

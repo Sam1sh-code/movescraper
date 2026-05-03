@@ -14,22 +14,21 @@ async def process_link(context, link, semaphore):
         finally:
             await page.close() 
 
-async def main():
-    logger.info("Starting: Rightmove Deep Scan + Pagination + Tabs")
+async def run_scraper(location_id: str, pages_to_scrape: int, max_tabs: int):
+    logger.info(f"Start: Rightmove Deep Scan | Region: {location_id} | Pages: {pages_to_scrape} | Tabs: {max_tabs}")
     
-    base_url = "https://www.rightmove.co.uk/property-for-sale/find.html?locationIdentifier=REGION%5E87490"
-    engine = RightmoveEngine(headless=True)
+#location_id to link
+    base_url = f"https://www.rightmove.co.uk/property-for-sale/find.html?locationIdentifier={location_id}"
+    
+    engine = RightmoveEngine(headless=True) 
     
     try:
         await engine.start()
         main_page = await engine.get_page(base_url)
         all_links = []
         
-        # take pages_src
-        pages_to_scrape = 2 # 3 pages for start(42 objects max), but you can increase this number to scrape more pages
-        
         for i in range(pages_to_scrape):
-            offset = i * 24 # Rightmove views 24 objects per page, so for page 2 offset=24, for page 3 offset=48, etc.
+            offset = i * 24 
             page_url = f"{base_url}&index={offset}"
             
             logger.info(f"Scraping links from page {i + 1}...")
@@ -42,16 +41,11 @@ async def main():
         all_links = list(set(all_links))
         logger.success(f"Total unique links collected: {len(all_links)}")
         
-        # 
-        logger.info("Starting turbo mode (3 tabs simultaneously)...")
-                    #Semaphore takes limit of concurrent tasks. Here we allow 3 tabs to be open at the same time.
-        semaphore = asyncio.Semaphore(5) 
+        #Use semaphore to limit the number of concurrent tabs
+        semaphore = asyncio.Semaphore(max_tabs) 
         
-                    #Create a list of tasks for each link
-        tasks = [process_link(engine.context, link, semaphore) for link in all_links] #for test
-        
+        tasks = [process_link(engine.context, link, semaphore) for link in all_links]
         results_raw = await asyncio.gather(*tasks)
-        
         results = [r for r in results_raw if r]
         
         logger.success(f"Total successfully collected objects: {len(results)}")
@@ -64,6 +58,3 @@ async def main():
         logger.error(f"Global error: {e}")
     finally:
         await engine.stop()
-
-if __name__ == "__main__":
-    asyncio.run(main())

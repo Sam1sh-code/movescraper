@@ -10,6 +10,7 @@ data/
 *.csv
 *.json
 *.sqlite
+*.png
 
 # === Python ===
 __pycache__/
